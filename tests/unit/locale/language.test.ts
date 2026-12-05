@@ -37,6 +37,19 @@ describe('detectLanguage (R1.1)', () => {
 		expect(detection).toMatchObject({ language: 'undetermined', tokens: 0 });
 	});
 
+	it('counts very long Unicode letter runs as one word each', () => {
+		const longWord = `Ā${'x'.repeat(4_999_999)}`;
+		const detection = detectLanguage(`${longWord} ela não estava aqui ainda`);
+		expect(detection).toMatchObject({ language: 'pt-BR', tokens: 6 });
+		expect(detection.scores['pt-BR']).toBe(5 / 6);
+	});
+
+	it('keeps single connectors inside words and splits repeated or trailing connectors', () => {
+		const detection = detectLanguage("d'água d’água diz-lhe a--a a- a''a a’a");
+		expect(detection.tokens).toBe(9);
+		expect(detection.scores['pt-BR']).toBe(5 / 9);
+	});
+
 	it('breaks a tie only with a declared embedded language', () => {
 		const tie = 'de que a de que a de que a';
 		expect(detectLanguage(tie).language).toBe('undetermined');

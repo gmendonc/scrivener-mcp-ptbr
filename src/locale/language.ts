@@ -26,7 +26,22 @@ export const DETECTION_MIN_TOKENS = 5;
 export const DETECTION_MIN_MARGIN = 0.05;
 
 const DETECTABLE: readonly FunctionWordLanguage[] = ['pt-BR', 'en', 'es', 'fr', 'it', 'de'];
-const WORD = /\p{L}+(?:['’-]\p{L}+)*/gu;
+// Bound each Unicode letter run to avoid exhausting the regex stack on long input.
+const WORD_PART = /\p{L}{1,256}(?:['’-](?=\p{L}))?/gu;
+
+function* words(text: string): IterableIterator<string> {
+	let start = 0;
+	let end = 0;
+	for (const match of text.matchAll(WORD_PART)) {
+		// Adjacent parts are a single word, including parts joined by an apostrophe or hyphen.
+		if (match.index !== end) {
+			if (end > start) yield text.slice(start, end);
+			start = match.index;
+		}
+		end = match.index + match[0].length;
+	}
+	if (end > start) yield text.slice(start, end);
+}
 
 export function isLanguage(value: unknown): value is Language {
 	return value === 'en' || value === 'pt-BR';
@@ -45,18 +60,21 @@ export function detectLanguage(
 	text: string,
 	options: { candidates?: readonly DetectedLanguage[]; embedded?: readonly string[] } = {}
 ): Detection {
-	const words = (text.match(WORD) ?? []).map((w) => w.toLowerCase());
-	const tokens = words.length;
 	const scores = Object.fromEntries(DETECTABLE.map((lang) => [lang, 0])) as Record<
 		FunctionWordLanguage,
 		number
 	>;
 	const candidates = DETECTABLE.filter((lang) => options.candidates?.includes(lang) ?? true);
-	if (tokens > 0) {
+	let tokens = 0;
+	for (const word of words(text)) {
+		tokens++;
+		const normalized = word.toLowerCase();
 		for (const lang of candidates) {
-			const set = FUNCTION_WORDS[lang];
-			scores[lang] = words.filter((w) => set.has(w)).length / tokens;
+			if (FUNCTION_WORDS[lang].has(normalized)) scores[lang]++;
 		}
+	}
+	if (tokens > 0) {
+		for (const lang of candidates) scores[lang] /= tokens;
 	}
 	const ranked = [...candidates].sort((a, b) => scores[b] - scores[a]);
 	const [first, second] = ranked;
