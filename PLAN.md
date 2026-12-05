@@ -350,9 +350,10 @@ Commit: `________` — _mensagem_
 
 - [x] `conceptsFor` e os 30 conceitos pt-BR (`src/locale/search.ts`, `pt-BR/search/concepts.ts`) — R4.1
 - [x] Injeção no `passage-search.ts` (§9.H) e índice separado por idioma — R4.2.
-  Consultas concorrentes no mesmo projeto mantêm catálogos e caches separados. O teste
-  confere as duas revisões e reabre o serviço para verificar o reaproveitamento dos catálogos.
-  `passage-search-locale.test.ts` e a suíte original de busca passaram (16 testes).
+  O teste começa com o cache vazio nas duas ordens (en → pt-BR e pt-BR → en), confere as
+  revisões, consulta nos dois idiomas em paralelo e reabre o serviço para verificar o reuso.
+  `npm test -- --runInBand tests/unit/locale/passage-search-locale.test.ts tests/unit/services/passage-search.test.ts tests/unit/locale/search-concepts.test.ts`
+  → 3 suítes, 41 testes aprovados.
 - [ ] Julgamento de relevância (`queries`) nas três camadas; revisão do autor — R4.3
 - [ ] Padrões de continuidade pt-BR — R4.4, R4.5
 

@@ -6,7 +6,10 @@ import { PassageSearch } from '../../../src/services/editorial/passage-search.js
 import { HolographicMemorySystem } from '../../../src/services/memory/hhm/holographic-memory-system.js';
 import { PersistentStore } from '../../../src/services/editorial/persistent-store.js';
 
-it('keeps Portuguese and English passage indexes separate across concurrent calls', async () => {
+it.each([
+	{ language: 'en', text: 'fear', changedDocuments: [1, 0] },
+	{ language: 'pt-BR', text: 'medo', changedDocuments: [0, 1] },
+] as const)('keeps passage indexes separate when $language is indexed first', async (first) => {
 	const projectPath = await mkdtemp(join(tmpdir(), 'passage-locale-'));
 	const store = new PersistentStore(join(projectPath, 'editorial.sqlite'));
 	const doc = {
@@ -32,12 +35,16 @@ it('keeps Portuguese and English passage indexes separate across concurrent call
 			search.search(text, { mode: 'semantic' })
 		);
 	try {
-		await query('en', 'fear');
+		expect((await query(first.language, first.text)).index.changedDocuments).toBe(1);
+		expect(
+			(calls.mock.contexts[0] as HolographicMemorySystem)['embeddingSpace']?.revision
+		).toBe(first.language === 'en' ? '1' : '1-pt-BR');
 		const [pt, en] = await Promise.all([query('pt-BR', 'medo'), query('en', 'fear')]);
 		expect(pt.results[0]?.matchedConcepts).toContain('fear');
-		expect(pt.index.changedDocuments).toBe(1);
 		expect(en.results).toEqual([]);
-		expect(en.index.changedDocuments).toBe(0);
+		expect([pt.index.changedDocuments, en.index.changedDocuments]).toEqual(
+			first.changedDocuments
+		);
 		expect((await query('pt-BR', 'medo')).index.changedDocuments).toBe(0);
 		await search.close();
 		search = new PassageSearch(source, store);
