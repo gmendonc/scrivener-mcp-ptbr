@@ -1,3 +1,6 @@
+import { currentLocale } from '../../locale/context.js';
+import { resolveContextLanguage, resolveLanguage, type Language } from '../../locale/language.js';
+import { conceptRevision, conceptsFor } from '../../locale/search.js';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -215,11 +218,13 @@ export interface PassageSearchResult {
 	};
 }
 
-function concepts(text: string): string[] {
-	return CONCEPTS.filter((concept) => concept.pattern.test(text)).map((concept) => concept.name);
+function concepts(text: string, language: Language): string[] {
+	return conceptsFor(CONCEPTS, language)
+		.filter((concept) => concept.pattern.test(text))
+		.map((concept) => concept.name);
 }
 
-function chunkDocument(doc: SourceDocument): IndexedPassage[] {
+function chunkDocument(doc: SourceDocument, language: Language): IndexedPassage[] {
 	if (doc.text.length > 8 * 1024 * 1024)
 		throw new Error('Document exceeds the local passage index limit of 8 Mi UTF-16 code units');
 	const chunks: IndexedPassage[] = [];
@@ -267,7 +272,7 @@ function chunkDocument(doc: SourceDocument): IndexedPassage[] {
 			end,
 			line,
 			quote,
-			concepts: concepts(quote),
+			concepts: concepts(quote, language),
 		});
 		start = end;
 	}
@@ -375,6 +380,8 @@ function checkedHit(hit: HMSDocumentResult, passage: IndexedPassage | undefined)
 }
 
 export class PassageSearch {
+	private portuguese?: PassageSearch;
+	private readonly cacheDirectory: string;
 	private readonly namespace: string;
 	private readonly syncNamespace: string;
 	private readonly cachePath: string;
@@ -390,22 +397,31 @@ export class PassageSearch {
 	constructor(
 		private readonly source: ManuscriptSource,
 		private readonly store: PersistentStore,
-		hms?: HolographicMemorySystem
+		hms?: HolographicMemorySystem,
+		private readonly language: Language = 'en'
 	) {
-		this.namespace = `passage-documents:${source.projectId}`;
-		this.syncNamespace = `passage-hms:${source.projectId}`;
+		const suffix = language === 'en' ? '' : '-pt-BR';
+		this.cacheDirectory = `passage-hms-v2${suffix}`;
+		this.namespace = `passage-documents:${source.projectId}${suffix}`;
+		this.syncNamespace = `passage-hms:${source.projectId}${suffix}`;
 		this.cachePath = join(
 			resolve(source.projectPath),
 			'.scrivener-mcp',
 			'cache',
-			'passage-hms-v2'
+			this.cacheDirectory
 		);
 		this.engine = hms;
 		this.externalEngine = !!hms;
 	}
 
+	private portugueseIndex(): PassageSearch {
+		return (this.portuguese ??= new PassageSearch(this.source, this.store, undefined, 'pt-BR'));
+	}
+
 	async refresh(): Promise<IndexSummary> {
 		if (this.closed) throw new Error('Passage search service is closed');
+		if (this.language === 'en' && resolveContextLanguage().language === 'pt-BR')
+			return this.portugueseIndex().refresh();
 		if (this.refreshing) return this.refreshing;
 		this.refreshing = sequence(this.cachePath, async () => (await this.updateIndex()).index);
 		try {
@@ -451,7 +467,7 @@ export class PassageSearch {
 					textHash,
 					title: doc.title,
 					path: doc.path,
-					passages: chunkDocument(doc),
+					passages: chunkDocument(doc, this.language),
 				};
 				updates.push(next);
 				changedDocuments++;
@@ -477,7 +493,7 @@ export class PassageSearch {
 		if (this.enginePromise) return this.enginePromise;
 		this.enginePromise = (async () => {
 			let directory = resolve(this.source.projectPath);
-			for (const part of ['.scrivener-mcp', 'cache', 'passage-hms-v2']) {
+			for (const part of ['.scrivener-mcp', 'cache', this.cacheDirectory]) {
 				directory = join(directory, part);
 				await mkdir(directory, { recursive: true, mode: 0o700 });
 				const info = await lstat(directory);
@@ -502,7 +518,10 @@ export class PassageSearch {
 			this.engine = new HolographicMemorySystem({
 				storagePath,
 				dimensions: CONCEPTS.length,
-				embeddingSpace: EMBEDDING_SPACE,
+				embeddingSpace: {
+					...EMBEDDING_SPACE,
+					revision: conceptRevision(EMBEDDING_SPACE.revision, this.language),
+				},
 			});
 			return this.engine;
 		})();
@@ -622,6 +641,14 @@ export class PassageSearch {
 
 	search(query: string, options: PassageSearchOptions = {}): Promise<PassageSearchResult> {
 		if (this.closed) return Promise.reject(new Error('Passage search service is closed'));
+		if (
+			this.language === 'en' &&
+			typeof query === 'string' &&
+			query.length <= 2048 &&
+			(currentLocale() ? resolveLanguage(query) : resolveContextLanguage()).language ===
+				'pt-BR'
+		)
+			return this.portugueseIndex().search(query, options);
 		const task = this.searchPassages(query, options);
 		this.activeSearches.add(task);
 		void task.then(
@@ -653,7 +680,7 @@ export class PassageSearch {
 				options.documentIds.some((id) => typeof id !== 'string' || !id || id.length > 128))
 		)
 			throw new Error('Invalid document search scope');
-		const queryConcepts = concepts(query);
+		const queryConcepts = concepts(query, this.language);
 		const { index, ranked } = await sequence(this.cachePath, async () => {
 			const { index, entries, engine } = await this.updateIndex();
 			const scopedIds = options.documentIds ? new Set(options.documentIds) : undefined;
@@ -776,8 +803,7 @@ export class PassageSearch {
 			query,
 			mode,
 			method: 'HMS document BM25 + supplied local story-concept vectors (v2)',
-			limitations:
-				'Conceptual retrieval uses a bounded English story-concept vocabulary, not a general language embedding model. HMS fuses BM25 with these supplied concept vectors; unknown concepts need keyword search. No provider is contacted.',
+			limitations: `Conceptual retrieval uses a bounded ${this.language === 'en' ? 'English' : 'Brazilian Portuguese'} story-concept vocabulary, not a general language embedding model. HMS fuses BM25 with these supplied concept vectors; unknown concepts need keyword search. No provider is contacted.`,
 			index,
 		};
 	}
@@ -789,6 +815,11 @@ export class PassageSearch {
 		this.closing = (async () => {
 			await Promise.allSettled(this.activeSearches);
 			const failures: unknown[] = [];
+			try {
+				await this.portuguese?.close();
+			} catch (error) {
+				failures.push(error);
+			}
 			try {
 				await refresh;
 			} catch (error) {

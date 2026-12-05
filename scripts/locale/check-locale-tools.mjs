@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..');
 
 // Fases entregues; cada uma libera os arquivos do upstream que a SPEC §9 lista para ela.
-const DELIVERED_PHASES = [1, 'C', 2, 3];
+const DELIVERED_PHASES = [1, 'C', 2, 3, 4];
 
 const INJECTION_POINTS = {
 	1: [

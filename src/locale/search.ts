@@ -1,4 +1,4 @@
-import { resolveContextLanguage } from './language.js';
+import { resolveContextLanguage, type Language } from './language.js';
 import { CONCEPTS_PT_BR } from './pt-BR/search/concepts.js';
 
 /**
@@ -8,13 +8,17 @@ import { CONCEPTS_PT_BR } from './pt-BR/search/concepts.js';
  * embedding dimension).
  */
 export function conceptsFor<T extends { name: string; pattern: RegExp }>(
-	english: readonly T[]
+	english: readonly T[],
+	language: Language = resolveContextLanguage().language
 ): readonly T[] {
-	if (resolveContextLanguage().language === 'en') return english;
+	if (language === 'en') return english;
 	return CONCEPTS_PT_BR as unknown as readonly T[];
 }
 
 /** Revision of the concept embedding space: `'1'` in English, `'1-pt-BR'` in pt-BR (R4.2). */
-export function conceptRevision(base: string): string {
-	return resolveContextLanguage().language === 'en' ? base : `${base}-pt-BR`;
+export function conceptRevision(
+	base: string,
+	language: Language = resolveContextLanguage().language
+): string {
+	return language === 'en' ? base : `${base}-pt-BR`;
 }

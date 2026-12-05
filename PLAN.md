@@ -349,9 +349,10 @@ Commit: `________` — _mensagem_
 ### Estágio 4 — Busca e continuidade (SPEC §9.H, §9.I, §13 Fase 4)
 
 - [x] `conceptsFor` e os 30 conceitos pt-BR (`src/locale/search.ts`, `pt-BR/search/concepts.ts`) — R4.1
-- [ ] Injeção no `passage-search.ts` (§9.H) e índice separado por idioma — R4.2. Pendente: o
-  serviço fixa espaço de nomes, caminho do cache e motor na construção; reconstruir ao trocar de
-  idioma pede mais linhas no upstream do que a §9.H prevê (desenho a decidir na próxima sessão)
+- [x] Injeção no `passage-search.ts` (§9.H) e índice separado por idioma — R4.2.
+  Consultas concorrentes no mesmo projeto mantêm catálogos e caches separados. O teste
+  confere as duas revisões e reabre o serviço para verificar o reaproveitamento dos catálogos.
+  `passage-search-locale.test.ts` e a suíte original de busca passaram (16 testes).
 - [ ] Julgamento de relevância (`queries`) nas três camadas; revisão do autor — R4.3
 - [ ] Padrões de continuidade pt-BR — R4.4, R4.5
 
@@ -409,6 +410,7 @@ Commit: `________` — _mensagem_
 
 | Data | Estágio | Requisito / seção | O que mudou | Por quê | Evidência |
 |---|---|---|---|---|---|
+| 2026-11-28 | 4 | §9.H, R4.2 | Uma instância pt-BR por serviço de busca, criada sob demanda, com catálogo e cache próprios e revisão `1-pt-BR`. O inglês conserva o índice existente. | O motor e os catálogos têm identidade fixa. Manter duas instâncias evita misturar resultados em consultas concorrentes ou reconstruir índices a cada troca de idioma. | `passage-search-locale.test.ts` |
 | 2026-11-01 | 1 | D15, §6.2, §6.7, §7, R1.9 | Campos de locale agrupados em `structuredContent.locale` (`language`, `languageSource`, `coverage`, `excludedSpans`, `unavailableMetrics`, `available`, `reason`, `alternative`, `changedSpans`); `outputSchema` exige só `locale` no topo; resposta indisponível = `{ locale: { available: false, … } }`; `withLocale` lança se o upstream declarar `locale` | Decisão do autor (opção b, ver Decisões devolvidas): `coverage` solto colidia com o `coverage` do upstream em 5 ferramentas e o sobrescrevia em inglês | `with-locale.test.ts` (forma, ramos `oneOf` fechados, colisão); `registry-locale.test.ts` envolve as 26 ferramentas reais sem lançar |
 | 2026-11-01 | 1 | §9.C | `.map(withLocale)` dentro de `visibleTools`, não só em `activateSkill` | O handler de `use_skill` monta os schemas a partir de `visibleTools(skill)` e anunciaria ferramentas sem `language`; `getRegisteredTools` já leria o `handlerMap` | `registry-locale.test.ts` › "advertises the wrapped schemas through use_skill too" falha sem o desvio (mutação conferida) |
 | 2026-11-01 | 1 | §9.C | Prettier quebrou a lista `tools` do skill `project` em 6 linhas | Formato imposto por `format:check` | `git diff src/handlers/skill-registry.ts` |
